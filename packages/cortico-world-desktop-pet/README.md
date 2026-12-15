@@ -331,7 +331,7 @@ Windows 上桌宠窗口从前台窗口拿走键盘，打字框关掉后还回去
 | `bubble` | bot 气泡的配色:`{ light, dark }`,各是 `{ fill, text, line }`(底色、字色、边框和尾巴，十六进制颜色),按桌宠的夜间模式取一套;预设里的 `bubble` 优先。人说的话的气泡不变。缺一套或颜色写错时整项不用 |
 | `can` | `{ walk: false }` 表示不会走,`pet_move_to` 拒绝默认目标 |
 | `moves` | 这个包给 `pet_move_to` 加的目标,见下文;可省 |
-| `needs` | 包要桌宠页额外交给身体的桌面数据,这一版只有 `windows`,见下文;不认识的值跳过并记一条问题;可省 |
+| `needs` | 包要桌宠页额外交给身体的桌面数据:`windows`、`icons`,见下文;不认识的值跳过并记一条问题;可省 |
 | `thumb` | 这个包的图:装扮页「形象」一行和导入列表都显示它,不随各维的选择变化 |
 | `author`、`license`、`credits`、`version` | 署名与展示 |
 
@@ -438,6 +438,26 @@ kit 走到它给的舞台坐标;返回 null 或没给这个目标时按 `busy` �
 
 Coopanion 在 Linux 上固定跑在 X11 上;Wayland 会话里经 XWayland 只看得到 X11 程序的窗口,原生 Wayland 程序的窗口不在里面。
 读不了的地方(没有 X 服务器、原生调用加载不了)和浏览器标签里没有 `ledges` 和 `windows`,包要能在没有它们时照常运行。
+
+### 桌面图标
+
+`needs: ["icons"]` 的包在场时,窗口进程和读窗口一起(每 0.7 秒)读桌面上的图标(`host/desktop-icons.cjs`),只在 Windows 上读:
+桌面图标是 `Progman`(壁纸程序或幻灯片把桌面拆开时是某个 `WorkerW`)下 `SHELLDLL_DefView` 里那个 `SysListView32` 的项,
+`LVM_GETITEMRECT`(`LVIR_ICON`)取每项的图片框;答案写在 Explorer 的内存里,所以每次读向 Explorer 借 16 字节,读完释放。消息用 `SendMessageTimeout` 发,Explorer 卡住时只丢这一次读取。
+「显示桌面图标」关着时列表视图隐藏,读到的是空列表。身体从 `host.bounds()` 读到:
+
+| 字段 | 内容 |
+|---|---|
+| `icons` | `[{ id, x0, y0, x1, y1 }]`,舞台坐标,图标的图片(不含名字),从上到下排:整个在桌宠所在显示器上、地面以上,而且没有窗口和它重叠的图标 |
+
+`id` 是图标在桌面列表里的序号,排序或增删图标后可能换给别的图标。只有几何和序号,没有文件名、路径或标签。macOS、Linux 和浏览器标签里没有 `icons`。
+
+kit 的身体用它爬图标(`createPet` 的 `opts.icons`、`climbTo`):走到图标一侧,搬出梯子靠在图标边上,爬上去,跳到图标中间站着;
+之后图标顶就是它的地面,直到它跳下来、被拎起来,或图标挪动、被窗口盖住、被删掉(它掉下来)。
+梯子画在身体后面,舞台坐标。走路时先跳下图标。爬到一半被打断时松手掉回地面。
+图标顶上放不下身体(离屏幕顶太近)或离地面太近时不爬。`createBody` 的 `perches: true` 让身体自由走动时自己去爬、自己跳下来;
+`moves` 的函数返回 `{ climb: icon }` 时去爬那个图标,交给函数的 `bounds.icons` 只含放得下身体的图标。
+Coo 两样都用:`pet_move_to({ to: "icon", params: [x] })` 去离横向位置 x 最近的图标。
 
 ### 导入
 

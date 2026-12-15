@@ -1220,5 +1220,32 @@
   "sounds": {},
   "can": {
     "walk": true
-  }
+  },
+  "needs": [
+    "icons"
+  ],
+  "moves": [
+    {
+      "id": "icon",
+      "name": {
+        "zh": "桌面图标",
+        "en": "desktop icon"
+      },
+      "about": {
+        "zh": "搬出梯子靠在一个桌面图标上,爬上去站在图标上面;去离横向位置 x 最近、没被窗口挡住、上面放得下你的图标。之后走动会先跳下来。只在 Windows 上有图标可爬,没有可爬的图标时回执是没到",
+        "en": "pulls out a ladder, leans it on a desktop icon and climbs up to stand on the icon; goes to the icon nearest horizontal position x that no window covers and that has room above it for you. Walking anywhere afterwards hops down first. Icons can be climbed only on Windows; with none to climb the receipt says it did not get there"
+      },
+      "params": [
+        {
+          "id": "x",
+          "about": {
+            "zh": "屏幕横向位置,0 左边到 1 右边",
+            "en": "horizontal position on the screen, 0 left to 1 right"
+          },
+          "min": 0,
+          "max": 1
+        }
+      ]
+    }
+  ]
 }
