@@ -21,7 +21,10 @@
  *   `windows`: those windows whole, front first, `[{ id, x0, y0, x1, y1, active }]` (left, top, right, bottom, parts
  *   off the stage or behind other windows included): every window that reaches onto the stage above the floor, at
  *   most 64. `id` is an opaque string that stays the window's while it is open and may go to another window after
- *   it closes; `active` is true for the foreground window and false for the others, and absent on macOS.
+ *   it closes; `active` is true for the foreground window and false for the others, and absent on macOS. For a pack
+ *   whose manifest `needs` `icons`, `bounds()` also has `icons` while the window can read them (Windows), read with the
+ *   windows: the desktop icons no window covers, `[{ id, x0, y0, x1, y1 }]` (the icon's picture, its label left out),
+ *   top to bottom. `id` is the icon's place in the desktop's list, and sorting or adding icons can move it.
  * - `kit`: web/kit/body.js (createBody builds a whole body around a figure that only draws; createRig; `FEATURES`, what
  *   it added after api 2 first shipped).
  * - the body: `step(dt, draw)` advances one frame and draws it, unless `draw` is false (the pet window is hidden;
@@ -45,7 +48,7 @@
  *
  * Messages in: `init { entry, export, base, model, scheme, start, theme, bounds, language }` (the app language,
  * for the frame's own error messages), then `tick { dt, draw }`
- * once a frame, `windows { ledges, windows }` (null when there are none to read) and the calls above by name. Out: `loaded`, `ready { z, words }`, `frame { layout, events: [{ kind,
+ * once a frame, `windows { ledges, windows, icons }` (null when there are none to read) and the calls above by name. Out: `loaded`, `ready { z, words }`, `frame { layout, events: [{ kind,
  * detail }], sounds: [{ name, kind, args }], z }` after each tick, `scheme { seq, z }`, and `error { message }`
  * once, after which it stops.
  */
@@ -88,8 +91,11 @@ addEventListener('message', async (e) => {
   const m = e.data || {};
   try {
     if (m.t === 'windows') {
-      desk = Array.isArray(m.ledges) && Array.isArray(m.windows) ? { ledges: m.ledges, windows: m.windows } : null;
-      const { ledges: _l, windows: _w, ...b } = bounds;
+      desk = {
+        ...(Array.isArray(m.ledges) && Array.isArray(m.windows) && { ledges: m.ledges, windows: m.windows }),
+        ...(Array.isArray(m.icons) && { icons: m.icons }),
+      };
+      const { ledges: _l, windows: _w, icons: _i, ...b } = bounds;
       setBounds(b);
     } else if (m.t === 'init') {
       setBounds(m.bounds);

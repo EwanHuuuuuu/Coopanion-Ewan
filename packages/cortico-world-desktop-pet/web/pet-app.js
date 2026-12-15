@@ -153,7 +153,7 @@ host?.onFloor?.((next) => {
   clipFigure();
   body?.set({ bounds: bounds() });
 });
-// the window reads the windows on its display only while the body on screen asks for them (`watchWindows`)
+// the window reads the windows and the desktop icons on its display only while the body on screen asks for them (`watchWindows`)
 host?.onWindows?.((desk) => body?.setWindows(desk));
 let fittedWidth = innerWidth;
 addEventListener('resize', () => {
@@ -383,7 +383,7 @@ async function swapBody(s) {
     swapIn(next, stage, next.layout ?? was, ratio);
     smoothFor(SWAP_MS);
   }
-  host?.watchWindows?.(next.needsWindows);
+  host?.watchWindows?.({ windows: next.needsWindows, icons: next.needsIcons });
   words = new Map(pack.vocab.map((w) => [w.id, w]));
   shownPack = pack;
   lightFor(s);

@@ -30,6 +30,7 @@ const { createMouseLease, FORWARD_MOVES } = require('./mouse-lease.cjs');
 const { createOverlaySource } = require('./overlay.cjs');
 const { capturePortrait } = require('./portrait.cjs');
 const { createWindowSource, ledgesFrom, windowsFrom } = require('./windows.cjs');
+const { createIconSource, iconsFrom } = require('./desktop-icons.cjs');
 const { createAppStoreRule } = require('./app-store.cjs');
 const { coverArea, createScreenBars } = require('./screen-bars.cjs');
 const { watchRenderer } = require('./renderer-gone.cjs');
@@ -328,27 +329,32 @@ function runPetHost({ url, parentPid = 0, tray: withTray = true }) {
    */
   let trayThrough = false, fullscreenThrough = false, clicksLent = false;
   const lockMouse = () => mouse.lock((trayThrough || fullscreenThrough) && !clicksLent);
-  // the other windows, read only while the page asks (its body's pack needs them) and sent when they change:
-  // their tops, and the whole windows with their ids, order and foreground flag
-  const windows = createWindowSource({ screen });
-  let windowTimer = null, sentWindows = '';
+  // the other windows and the desktop icons, read only while the page asks (its body's pack needs them) and sent
+  // when they change: the windows' tops, the whole windows with their ids, order and foreground flag, and the icons
+  // no window covers (the windows are read for those too)
+  const windows = createWindowSource({ screen }), icons = createIconSource({ screen });
+  let windowTimer = null, sentWindows = '', wantIcons = false;
   const readWindows = () => {
     if (!win || !win.isVisible() || win.webContents.isCrashed()) return;
     const rects = windows.list(hwndOf(win));
     const b = win.getBounds();
     // the page's floor (web/pet-app.js floorGap)
     const origin = { x: b.x, y: b.y }, view = { width: b.width, floor: b.height - 2 - (area?.below ?? 0) - rise };
-    const desk = rects && { ledges: ledgesFrom(rects, origin, view), windows: windowsFrom(rects, origin, view) };
+    const found = wantIcons && rects ? icons.list() : null;
+    const desk = rects && { ledges: ledgesFrom(rects, origin, view), windows: windowsFrom(rects, origin, view), ...(found && { icons: iconsFrom(found, rects, origin, view) }) };
     const json = JSON.stringify(desk);
     if (json === sentWindows) return;
     sentWindows = json;
     win.webContents.send('pet:windows', desk);
   };
+  /** `on`: true or false, or `{ windows, icons }` for what the body's pack needs. */
   const watchWindows = (on) => {
     clearInterval(windowTimer);
     windowTimer = null;
     sentWindows = '';
-    if (on && windows.available) { windowTimer = setInterval(readWindows, WINDOWS_EVERY_MS); readWindows(); }
+    const want = on && typeof on === 'object' ? on : { windows: !!on, icons: false };
+    wantIcons = !!want.icons && icons.available;
+    if ((want.windows || wantIcons) && windows.available) { windowTimer = setInterval(readWindows, WINDOWS_EVERY_MS); readWindows(); }
   };
 
   /** The display the window belongs on: the one it was moved to, or the primary display once that one is gone. */
@@ -551,7 +557,7 @@ function runPetHost({ url, parentPid = 0, tray: withTray = true }) {
   onPet('pet:hideFromCapture', (_e, on) => win.setContentProtection(!!on));
   onPet('pet:clickThrough', (_e, on) => { trayThrough = !!on; lockMouse(); });
   onPet('pet:lendClicks', (_e, on) => { clicksLent = !!on; lockMouse(); });
-  onPet('pet:watchWindows', (_e, on) => watchWindows(!!on));
+  onPet('pet:watchWindows', (_e, on) => watchWindows(on && typeof on === 'object' ? { windows: !!on.windows, icons: !!on.icons } : !!on));
   onPet('pet:openDress', () => openDress());
   let language = 'zh';
   onPet('pet:language', (_e, code) => {
