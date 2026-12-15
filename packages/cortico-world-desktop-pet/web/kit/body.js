@@ -122,6 +122,19 @@ const boxAround = (a, b) => {
  * `figure.poke`, `figure.particles`, `figure.holdsAltitude` and `figure.anchors.head`; `opts.travelSpeed`; the body's
  * `toStage` and `travelTarget`. What the layout, the bounds, `set` and the manifest gained is not listed.
  */
+/**
+ * A pack's `moves` function for a desktop-icon target with one param `x` (0 left to 1 right): the icon nearest that
+ * share of the stage's width, of the ones the body can stand on, as `{ climb }`; null when there is none.
+ */
+export function iconMove({ x = .5 }, b) {
+  let best = null;
+  for (const icon of b.icons ?? []) {
+    const d = Math.abs((icon.x0 + icon.x1) / 2 - x * b.W);
+    if (!best || d < best.d) best = { icon, d };
+  }
+  return best && { climb: best.icon };
+}
+
 export const FEATURES = new Set(['drawsPose', 'outline', 'poke', 'particles', 'holdsAltitude', 'anchors.head', 'travelSpeed', 'toStage', 'travelTarget', 'perches']);
 /** Where a picked-up body hangs from, in logo units: the scruff, over the middle line. */
 const SCRUFF_Y = 36;

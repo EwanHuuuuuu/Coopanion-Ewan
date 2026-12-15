@@ -655,6 +655,10 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
     if (face === 'determined') { aN = 14; aF = -10; swing = 0; }
     if (face === 'excited') { aN += 18; aF -= 12; }
     if (mode === 'dance') { const b = Math.sin((o.modeT || 0) * Math.PI * 2 * 1.1); aN = 16 + 24 * Math.max(0, b); aF = -8 - 22 * Math.max(0, -b); }
+    // on the ladder both hands reach up for the rungs, one over the other in time with the kit's climbing steps;
+    // hopping off its top onto the icon the arms go out as in a jump
+    if (mode === 'climb') { const c = Math.sin(t * Math.PI * 2 * 2.4); aN = 112 + 22 * c; aF = -112 + 22 * c; swing = 0; }
+    if (mode === 'mount') { aN = 40; aF = -30; swing = 0; }
     if (runK > .001) { aN = lerp(aN, 38, runK); aF = lerp(aF, 32, runK); }
     if (wave) aN = lerp(aN, 108, wave);
     if (shiver) { aN = lerp(aN, -10, shiver); aF = lerp(aF, 8, shiver); }
@@ -901,5 +905,6 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
 
 /** The whale pack's entry (figure.json): her body for the figure frame, the kit's body drawn by her figure. */
 export async function createWhaleBody(base, opts) {
-  return opts.kit.createBody(opts.host, { figure: await createWhaleFigure(base, opts) });
+  // she climbs onto the desktop icons (figure.json `needs` them) when she likes, and when asked (`moves`: icon)
+  return opts.kit.createBody(opts.host, { figure: await createWhaleFigure(base, opts), perches: true, moves: { icon: opts.kit.iconMove } });
 }
