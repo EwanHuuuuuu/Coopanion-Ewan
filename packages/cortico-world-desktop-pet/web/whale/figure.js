@@ -422,6 +422,57 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
   /* ---------- mounting inside the pet's SVG group ---------- */
   const VIEW = model.view;
   let fo = null, canvas = null, fxG = null, rig = null, mountedIn = null, pxScale = 0, frameN = 0;
+  // clinging behind an icon: how far into the pose (0..1), the icon's box last given
+  let clingK = 0, clungAt = null;
+  // where each hand is at rest (logo units, from the arm textures), as an offset from its arm's pivot
+  const HAND = { near: [-8.47, 40.81], far: [13.49, 29.56] };
+  /** The turn (degrees) and stretch that bring the hand at `hand` (from `pivot`) to (x, y). */
+  function reach(pivot, hand, x, y) {
+    const dx = x - pivot[0], dy = y - pivot[1];
+    let a = (Math.atan2(dy, dx) - Math.atan2(hand[1], hand[0])) * 180 / Math.PI;
+    a = ((a + 540) % 360) - 180;
+    return { a, s: clamp(Math.hypot(dx, dy) / Math.hypot(hand[0], hand[1]), .55, 1.15) };
+  }
+  const lerpAngle = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
+  /*
+   * The hands and feet over the icon's picture, where they cross its edges: the arms and legs are drawn on their own
+   * and copied into a canvas in `frame.front` (over the picture), clipped to a band just inside the icon's box, so
+   * fingers and toes hook over its edges and the rest of her stays behind it.
+   */
+  const FRONT_PARTS = new Set(['arm_near', 'arm_far', 'arm_far_end_front', 'leg_back', 'leg_front']);
+  const FRONT_BAND = 7, FRONT_MARGIN = 16;
+  let frontEl = null, frontCv = null, frontIn = null, hideBack = null, hideFor = null;
+  function drawFront(g, c, st) {
+    if (frontIn !== g || !g.contains(frontEl)) {
+      g.textContent = '';
+      frontCv = document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+      if (opts.raster) frontEl = document.createElementNS(SVGNS, 'image');
+      else { frontEl = document.createElementNS(SVGNS, 'foreignObject'); frontCv.style.cssText = 'width:100%;height:100%;display:block'; frontEl.appendChild(frontCv); }
+      for (const [k, v] of [['x', VIEW[0]], ['y', VIEW[1]], ['width', VIEW[2] - VIEW[0]], ['height', VIEW[3] - VIEW[1]]]) frontEl.setAttribute(k, v);
+      g.appendChild(frontEl);
+      frontIn = g;
+    }
+    if (hideFor !== L) { hideBack = Object.fromEntries(L.parts.filter(p => !FRONT_PARTS.has(p.id)).map(p => [p.id, true])); hideFor = L; }
+    if (frontCv.width !== canvas.width || frontCv.height !== canvas.height) { frontCv.width = canvas.width; frontCv.height = canvas.height; }
+    rig.render(st, { hidden: hideBack });
+    const ctx = frontCv.getContext('2d'), kx = canvas.width / (VIEW[2] - VIEW[0]), ky = canvas.height / (VIEW[3] - VIEW[1]);
+    const X = x => (x - VIEW[0]) * kx, Y = y => (y - VIEW[1]) * ky, b = FRONT_BAND;
+    ctx.clearRect(0, 0, frontCv.width, frontCv.height);
+    ctx.save();
+    // the icon's box less its inside: the band along its edges
+    // and a margin round it, so a hand on an edge is over her own hair and cheeks there, not under them
+    ctx.beginPath();
+    const m = FRONT_MARGIN;
+    ctx.rect(X(c.x0 - m), Y(c.y0 - m), X(c.x1 + m) - X(c.x0 - m), Y(c.y1 + m) - Y(c.y0 - m));
+    if (c.x1 - c.x0 > 2 * b && c.y1 - c.y0 > 2 * b) ctx.rect(X(c.x0 + b), Y(c.y0 + b), X(c.x1 - b) - X(c.x0 + b), Y(c.y1 - b) - Y(c.y0 + b));
+    ctx.clip('evenodd');
+    ctx.drawImage(canvas, 0, 0);
+    ctx.restore();
+    if (opts.raster) frontEl.setAttribute('href', frontCv.toDataURL('image/png'));
+  }
+  function clearFront() {
+    frontEl?.remove(); frontEl = null; frontIn = null;
+  }
   function mount(petG) {
     petG.textContent = '';
     // the previous rig's GL context outlives its canvas until GC: release it or repeated
@@ -687,14 +738,32 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
     st.alpha.skirt_sit = st.alpha.waist_bow_sit_front = sitIn;
     st.armNear = { a: armN };
     st.armFar = { a: armF };
+    // behind an icon (`o.cling`): the near hand over its top edge, the far hand round its side, the tail out of sight
+    clingK = lerp(clingK, o.cling ? 1 : 0, ease(8, dt));
+    if (o.cling) clungAt = o.cling;
+    if (clingK > .001 && clungAt) {
+      const c = clungAt, PV = L.PV, sway = Math.sin(t * 1.3) * (mode === 'sleep' ? .6 : 1.2);
+      const near = reach(PV.armNear, HAND.near, clamp(PV.armNear[0] - 22, c.x0 + 8, c.x1 - 8), c.y0 - 3 + sway * .5);
+      const far = reach(PV.armFar, HAND.far, c.x1 + 2, c.y0 + clamp((c.y1 - c.y0) * .3, 10, 30) + sway);
+      st.armNear = { a: lerpAngle(armN, near.a, clingK), s: lerp(1, near.s, clingK) };
+      st.armFar = { a: lerpAngle(armF, far.a, clingK), s: lerp(1, far.s, clingK) };
+    }
     // the far arm's cuff layer sits over the bodice; swept back, the arm is behind her and so is the cuff
     st.alpha.arm_far_end_front = 1 - smooth(12, 30, armF);
     // she is turned toward us, so a foot behind its hip is also farther away: it rides a little higher,
     // which reads as the heel coming up at the push-off
     const behind = o.legs.map(l => Math.max(0, l[0] - l[2]) * .3 * walkK);
-    st.legBack = { fn: hinge(L.PV.legBack, lerp(legA[0], -55, sitK), (-lift[0] * .9 - behind[0]) * (1 - sitK)) };
-    st.legFront = { fn: hinge(L.PV.legFront, lerp(legA[1], -60, sitK), (-lift[1] * .9 - behind[1]) * (1 - sitK)) };
+    // behind an icon shorter than she is from chin to soles, the legs draw up so the shoes hook under its bottom edge
+    const tuckUp = clingK > .001 && clungAt ? clingK * clamp(256 - (clungAt.y1 + 5), 0, 70) : 0;
+    st.legBack = { fn: hinge(L.PV.legBack, lerp(legA[0], -55, sitK), (-lift[0] * .9 - behind[0]) * (1 - sitK) - tuckUp) };
+    st.legFront = { fn: hinge(L.PV.legFront, lerp(legA[1], -60, sitK), (-lift[1] * .9 - behind[1]) * (1 - sitK) - tuckUp) };
     st.tail = { a: tail - 10 * sitK };
+    st.alpha.tail = 1 - smooth(.2, .6, clingK);
+    // and the skirt, whose hem would hang out under the icon round the drawn-up legs
+    if (clingK > .001) {
+      const keep = 1 - smooth(.2, .6, clingK);
+      for (const id of ['skirt', 'skirt_shadow', 'waist_bow_front', 'skirt_sit', 'waist_bow_sit_front']) st.alpha[id] = (st.alpha[id] ?? 1) * keep;
+    }
     // the maid dress's tail turns about the edge of the skirt and bends most at its root end, out of sight under the
     // skirt; one that turns about its root inside the body stays put there and its tip trails the turn
     const tr = L.tailRoot;
@@ -803,6 +872,7 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
       img = own; fg = fg1;
       rig.upload('faceFx@mix', faceCv2);
     }
+    if (o.cling && o.front) drawFront(o.front, o.cling, st); else if (frontEl) clearFront();
     rig.render(st);
     if (opts.raster) { fo.setAttribute('href', canvas.toDataURL('image/png')); decoded = fo.decode ? fo.decode().catch(() => {}) : null; }
     if (fade && st.mix >= 1) endFade();
@@ -884,7 +954,7 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
     reset() {
       endFade();
       for (const k in sp) { sp[k].x = 0; sp[k].v = 0; }
-      lastT = null; rootWas = {}; prevTilt = 0; prevYaw = 0; prevLow = 0; headTilt = 0; wTilt = 0; wLean = 0; finMood = 0; tailMood = 0; wagAmp = 0; sitK = 0; walkK = 0; runK = 0; swingK = 0;
+      lastT = null; rootWas = {}; prevTilt = 0; prevYaw = 0; prevLow = 0; headTilt = 0; wTilt = 0; wLean = 0; finMood = 0; tailMood = 0; wagAmp = 0; sitK = 0; clingK = 0; clungAt = null; walkK = 0; runK = 0; swingK = 0;
       prevLook = null; prevShut = 0; Object.assign(hl, { dx: 0, dy: 0, scale: 1, quiver: 0, alpha: 1 });
     },
     /** Loads every scheme's and outfit's textures, so later switches are immediate. */

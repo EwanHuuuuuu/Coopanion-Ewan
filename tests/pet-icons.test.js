@@ -108,10 +108,10 @@ describe('clinging behind a desktop icon', () => {
   it('goes behind the icon it stands on, draws the icon over itself and leaves the icon to the pointer', async () => {
     const icon = { id: '3', x0: 400, y0: 500, x1: 448, y1: 548 };
     const el = () => ({ setAttribute() {}, innerHTML: '', textContent: '' });
-    const els = { petG: el(), shadowEl: el(), fxG: el(), propG: el(), iconG: el() };
-    const asked = [];
+    const els = { petG: el(), shadowEl: el(), fxG: el(), propG: el(), iconG: el(), frontG: el() };
+    const asked = [], frames = [];
     const ctl = createPet(els, {
-      figure: { draw() {} }, sfx: { play() {} }, perches: true, startX: 1200,
+      figure: { draw(g, face, frame) { frames.push(frame); } }, sfx: { play() {} }, perches: true, startX: 1200,
       bounds: () => ({ W: 1920, H: 1040, floorY: 1000, S: .42 }), onEvent() {},
       icons: () => [icon], iconPicture: async (i) => { asked.push(i.id); return 'data:image/png;base64,AAAA'; },
     });
@@ -125,6 +125,12 @@ describe('clinging behind a desktop icon', () => {
     expect(els.iconG.innerHTML).toContain('<image href="data:image/png;base64,AAAA"');
     // feet under the icon's top edge, the head over it
     expect(ctl.pet.fy).toBeGreaterThan(icon.y0);
+    // the figure is told where the icon is, in its own units (x0 < x1 whichever way it faces), and where to draw its hands
+    const last = frames.at(-1);
+    expect(last.front).toBe(els.frontG);
+    expect(last.cling.x0).toBeLessThan(last.cling.x1);
+    expect(last.cling.y0).toBeLessThan(last.cling.y1);
+    expect(last.cling.y1).toBeLessThanOrEqual(256 + 1e-6);
     expect(ctl.pointerDown({ x: 424, y: 530, t: 0 })).toBe(false);
     // it falls when the icon goes
     ctl.pet.perch.x0 += 100;

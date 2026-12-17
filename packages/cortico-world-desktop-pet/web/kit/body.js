@@ -191,10 +191,13 @@ const SCRUFF_Y = 36;
  * needs `opts.iconPicture(icon)` (a promise of the icon's picture as a data URL), asked once per icon as it sets off
  * for it, and `els.iconG`, the group over the body the picture is drawn in. `opts.clingChin` (0 top to 1 feet of
  * the figure's extent, default .5) is the line kept at the icon's top edge. Clinging, the body faces the nearer
- * side of the screen, sits and sleeps there like anywhere, and the icon's box lets pointer input through to it.
+ * side of the screen, sits and sleeps there with its legs down, and the icon's box lets pointer input through to it.
+ * While it clings the figure gets `frame.cling`, the icon's box { x0, y0, x1, y1 } in logo units (x0 < x1 whichever
+ * way it faces), and `frame.front`, a group over the icon's picture placed as `petG` is: what the figure draws there
+ * (hands on the icon's edges) shows in front of the icon. Without the picture `frame.cling` is null.
  */
 export function createPet(els, opts) {
-  const { petG, shadowEl, fxG, propG, iconG } = els;
+  const { petG, shadowEl, fxG, propG, iconG, frontG } = els;
   let custom = opts.figure;
   const sfx = opts.sfx;
   const play = (name, kind, ...args) => (sfx.play ? sfx.play(name, kind, ...args) : sfx[name]?.(...args));
@@ -531,14 +534,82 @@ export function createPet(els, opts) {
     if (!opts.iconPicture || pictures.has(key)) return;
     pictures.set(key, null);
     Promise.resolve(opts.iconPicture(icon)).then(
-      (url) => { if (typeof url === 'string' && url.startsWith('data:image/')) pictures.set(key, url); else pictures.delete(key); },
+      (url) => {
+        if (typeof url !== 'string' || !url.startsWith('data:image/')) { pictures.delete(key); return; }
+        pictures.set(key, url);
+        findDrawn(url).then((r) => {
+          if (!r || pictures.get(key) !== url) return;
+          drawnBoxes.set(key, r.box);
+          if (r.url) pictures.set(key, r.url);
+        }, () => {});
+      },
       () => pictures.delete(key));
   }
   const pictureOf = (icon) => (icon && pictures.get(picKey(icon))) || null;
+  /*
+   * Where in an icon's box the icon is drawn: the box Windows gives has a margin of desktop round the picture, and
+   * hands on the box's edge would grip thin air. As shares of the box (0..1); the pixels unlike the box's border.
+   * With it a copy of the picture with that desktop cleared, so the icon alone is drawn over the body.
+   */
+  const drawnBoxes = new Map();
+  function findDrawn(url) {
+    const doc = petG?.ownerDocument, Img = doc?.defaultView?.Image;
+    if (!Img) return Promise.resolve(null);
+    return new Promise((done) => {
+      const im = new Img();
+      im.onload = () => {
+        try {
+          const w = Math.min(96, im.naturalWidth), h = Math.min(96, im.naturalHeight);
+          const cv = doc.createElement('canvas'); cv.width = w; cv.height = h;
+          const cx = cv.getContext('2d', { willReadFrequently: true });
+          if (!cx || w < 8 || h < 8) return done(null);
+          cx.drawImage(im, 0, 0, w, h);
+          const d = cx.getImageData(0, 0, w, h).data, px = (x, y) => (y * w + x) * 4;
+          // the desktop just round the icon: the mean of the box's outermost ring
+          const mean = [0, 0, 0]; let n = 0;
+          for (let x = 0; x < w; x++) for (const y of [0, h - 1]) { const i = px(x, y); mean[0] += d[i]; mean[1] += d[i + 1]; mean[2] += d[i + 2]; n++; }
+          for (let y = 1; y < h - 1; y++) for (const x of [0, w - 1]) { const i = px(x, y); mean[0] += d[i]; mean[1] += d[i + 1]; mean[2] += d[i + 2]; n++; }
+          mean.forEach((v, k) => { mean[k] = v / n; });
+          let x0 = w, y0 = h, x1 = -1, y1 = -1;
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const i = px(x, y);
+            if (Math.abs(d[i] - mean[0]) + Math.abs(d[i + 1] - mean[1]) + Math.abs(d[i + 2] - mean[2]) > 70) {
+              if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+          }
+          // too little found (an icon the colour of the desktop) or all of it (a busy wallpaper): keep the whole box
+          if (x1 < 0 || (x1 - x0) < w * .3 || (y1 - y0) < h * .3 || ((x1 - x0) > w * .97 && (y1 - y0) > h * .97)) return done(null);
+          const box = { x0: x0 / w, y0: y0 / h, x1: (x1 + 1) / w, y1: (y1 + 1) / h };
+          // the copy without the desktop: at full size, fading out what is close to the desktop's colour
+          const W2 = im.naturalWidth, H2 = im.naturalHeight, cv2 = doc.createElement('canvas'); cv2.width = W2; cv2.height = H2;
+          const c2 = cv2.getContext('2d', { willReadFrequently: true });
+          c2.drawImage(im, 0, 0);
+          const all = c2.getImageData(0, 0, W2, H2), e = all.data;
+          for (let i = 0; i < e.length; i += 4) {
+            const diff = Math.abs(e[i] - mean[0]) + Math.abs(e[i + 1] - mean[1]) + Math.abs(e[i + 2] - mean[2]);
+            e[i + 3] = Math.round(e[i + 3] * clamp((diff - 30) / 50, 0, 1));
+          }
+          c2.putImageData(all, 0, 0);
+          let keyed = null;
+          try { keyed = cv2.toDataURL('image/png'); } catch { keyed = null; }
+          done({ box, url: keyed });
+        } catch { done(null); }
+      };
+      im.onerror = () => done(null);
+      im.src = url;
+    });
+  }
+  /** Where the icon clung to is drawn, in stage pixels (its whole box when that is not known). */
+  function clingBox(i = pet.perch) {
+    const b = i && drawnBoxes.get(picKey(i));
+    if (!b) return i;
+    const w = i.x1 - i.x0, h = i.y1 - i.y0;
+    return { x0: i.x0 + b.x0 * w, y0: i.y0 + b.y0 * h, x1: i.x0 + b.x1 * w, y1: i.y0 + b.y1 * h };
+  }
   /** How far below the icon's top edge the feet of a body clinging behind it are, in stage pixels. */
   const clingDrop = () => (256 - (figureExtent() ?? EXTENT)[1]) * (1 - (opts.clingChin ?? .5)) * S;
   /** The ground line on the icon stood on: its top edge, or under it when clinging behind it. */
-  const perchY = () => pet.perch.y0 + (pet.cling ? clingDrop() : 0);
+  const perchY = () => (pet.cling ? clingBox().y0 + clingDrop() : pet.perch.y0);
   /** From the top of the icon stood on to behind it (`down`), or back up on top. */
   function tuck(down) {
     const p = pet.perch;
@@ -548,7 +619,7 @@ export function createPet(els, opts) {
       pet.facing = (p.x0 + p.x1) / 2 < W / 2 ? -1 : 1;
     }
     play(down ? 'whoosh' : 'jump', 'move');
-    setMode('tuck', { from: pet.fy, to: p.y0 + (down ? clingDrop() : 0), down });
+    setMode('tuck', { from: pet.fy, to: down ? clingBox(p).y0 + clingDrop() : p.y0, down });
   }
 
   /** A desktop icon the body could stand on, at random, or null. */
@@ -886,6 +957,8 @@ export function createPet(els, opts) {
     pet.tiltV += ((tiltT - pet.tilt) * tk - pet.tiltV * tc) * dt;
     pet.tilt += pet.tiltV * dt;
     pet.lean = lerp(pet.lean, leanT, ease(7, dt));
+    // clinging behind an icon its sitting and sleeping are done hanging there: the legs stay down
+    if (pet.cling) sitT = 0;
     pet.sitK = lerp(pet.sitK, sitT, ease(m === 'land' ? 18 : 6, dt));
     pet.drowse = lerp(pet.drowse, drowseT, ease(m === 'sleep' ? 1.5 : m === 'sit' ? 4 : 6, dt));
     pet.stretch = lerp(pet.stretch, m === 'drag' ? 1 : 0, ease(8, dt));
@@ -1031,7 +1104,7 @@ export function createPet(els, opts) {
     if (!draw) return fname;
     const place = () => {
       const xf = `translate(${f(AX)} ${f(AY)}) rotate(${f(rot)}) scale(${kx.toFixed(4)} ${ky.toFixed(4)}) translate(${-ax} ${-ay})`;
-      if (xf !== drawn.xf) { petG.setAttribute('transform', xf); drawn.xf = xf; }
+      if (xf !== drawn.xf) { petG.setAttribute('transform', xf); frontG?.setAttribute('transform', xf); drawn.xf = xf; }
     };
     // before the figure draws: it may read where it is on the screen
     place();
@@ -1044,9 +1117,17 @@ export function createPet(els, opts) {
     else if (pet.swapAge < .16) eyeClose = 1 - (pet.swapAge - .07) / .09;
     const face = { ...fc, eyes, gap: pet.gap.map(g => Math.min(64, g + pet.talkK * 12)), blush: pet.blushK };
     const gesture = pet.pulse ? { kind: pet.pulse.kind, k: clamp((T - pet.pulse.t0) / pet.pulse.dur, 0, 1) } : null;
+    // clinging behind an icon whose picture is shown: the icon's box in the figure's own units (see `frame.cling`)
+    const clungPic = pet.cling && iconG && pet.perch && pictureOf(pet.perch);
+    let cling = null;
+    if (clungPic && Math.abs(kx) > 1e-3) {
+      const i = clingBox(), ux = (x) => ax + (x - AX) / kx, uy = (y) => ay + (y - AY) / ky;
+      cling = { x0: Math.min(ux(i.x0), ux(i.x1)), x1: Math.max(ux(i.x0), ux(i.x1)), y0: uy(i.y0), y1: uy(i.y1) };
+    }
     custom.draw(petG, face, {
       look: pet.look, legs, low: pet.low, t: T, blink, eyeClose, acc: skin, swing: pet.swing,
       face: fname, mode: pet.mode, modeT: pet.modeT, talk: pet.talkK, status: pet.status, drowse: pet.drowse, sit: pet.sitK, facing: pet.faceVis, tilt: pet.tilt, lean, groupRot: rot, gesture,
+      cling, front: frontG ?? null,
     });
 
     if (custom.outline) {
@@ -1076,8 +1157,9 @@ export function createPet(els, opts) {
     }
     if (iconG) {
       // behind an icon: its picture over the body, at its place on the desktop
-      const pic = pet.cling ? pictureOf(pet.perch) : null, i = pet.perch;
-      const p = pic ? `<image href="${pic}" x="${f(i.x0)}" y="${f(i.y0)}" width="${f(i.x1 - i.x0)}" height="${f(i.y1 - i.y0)}" preserveAspectRatio="none"/>` : '';
+      // only where the icon is drawn: the desktop round it in the picture would hide the head peeking over it
+      const pic = pet.cling ? pictureOf(pet.perch) : null, i = pet.perch, b = pic ? clingBox() : null;
+      const p = pic ? `<svg x="${f(b.x0)}" y="${f(b.y0)}" width="${f(b.x1 - b.x0)}" height="${f(b.y1 - b.y0)}" viewBox="${f(b.x0)} ${f(b.y0)} ${f(b.x1 - b.x0)} ${f(b.y1 - b.y0)}" preserveAspectRatio="none"><image href="${pic}" x="${f(i.x0)}" y="${f(i.y0)}" width="${f(i.x1 - i.x0)}" height="${f(i.y1 - i.y0)}" preserveAspectRatio="none"/></svg>` : '';
       if (p !== drawn.icon) { iconG.innerHTML = p; drawn.icon = p; }
     }
 
@@ -1346,15 +1428,15 @@ export function createBody(host, opts) {
   const svg = doc.createElementNS(SVGNS, 'svg');
   svg.setAttribute('class', 'kit');
   svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = '<g></g><ellipse class="shadow" cx="0" cy="0" rx="0" ry="0"/><g></g><g></g><g></g>';
+  svg.innerHTML = '<g></g><ellipse class="shadow" cx="0" cy="0" rx="0" ry="0"/><g></g><g></g><g></g><g></g>';
   host.root.appendChild(svg);
-  const [propG, shadowEl, petG, iconG, fxG] = svg.children;
+  const [propG, shadowEl, petG, iconG, frontG, fxG] = svg.children;
   const skinStyle = doc.createElement('style');
   doc.head.appendChild(skinStyle);
   const start = host.start ?? {};
   if (opts.skinCss && start.skin) skinStyle.textContent = opts.skinCss(start.skin);
   let dialogOpen = false, still = false;
-  const ctl = createPet({ petG, shadowEl, fxG, propG, iconG }, {
+  const ctl = createPet({ petG, shadowEl, fxG, propG, iconG, frontG }, {
     ...opts,
     // the desktop icons, for a pack that asked for them (`needs: ["icons"]`), and their pictures
     icons: () => host.bounds().icons ?? null,
