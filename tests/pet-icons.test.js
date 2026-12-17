@@ -103,3 +103,33 @@ describe('climbing onto a desktop icon', () => {
     expect(ctl.climbTo(top, false, 1)).toBe(false);
   });
 });
+
+describe('clinging behind a desktop icon', () => {
+  it('goes behind the icon it stands on, draws the icon over itself and leaves the icon to the pointer', async () => {
+    const icon = { id: '3', x0: 400, y0: 500, x1: 448, y1: 548 };
+    const el = () => ({ setAttribute() {}, innerHTML: '', textContent: '' });
+    const els = { petG: el(), shadowEl: el(), fxG: el(), propG: el(), iconG: el() };
+    const asked = [];
+    const ctl = createPet(els, {
+      figure: { draw() {} }, sfx: { play() {} }, perches: true, startX: 1200,
+      bounds: () => ({ W: 1920, H: 1040, floorY: 1000, S: .42 }), onEvent() {},
+      icons: () => [icon], iconPicture: async (i) => { asked.push(i.id); return 'data:image/png;base64,AAAA'; },
+    });
+    const step = () => { ctl.step(1 / 60); ctl.render(); };
+    expect(ctl.climbTo(icon, false, 0)).toBe(true);
+    await Promise.resolve();
+    expect(asked).toEqual(['3']);
+    let clung = false;
+    for (let i = 0; i < 60 * 900 && !clung; i++) { step(); clung = ctl.pet.cling && ctl.pet.mode === 'idle'; }
+    expect(clung).toBe(true);
+    expect(els.iconG.innerHTML).toContain('<image href="data:image/png;base64,AAAA"');
+    // feet under the icon's top edge, the head over it
+    expect(ctl.pet.fy).toBeGreaterThan(icon.y0);
+    expect(ctl.pointerDown({ x: 424, y: 530, t: 0 })).toBe(false);
+    // it falls when the icon goes
+    ctl.pet.perch.x0 += 100;
+    for (let i = 0; i < 120; i++) step();
+    expect(ctl.pet.perch).toBeNull();
+    expect(ctl.pet.cling).toBe(false);
+  });
+});

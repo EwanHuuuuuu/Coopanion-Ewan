@@ -363,6 +363,7 @@ async function swapBody(s) {
     start: { x, ...(typeof y === 'number' ? { y } : {}), facing: was?.facing ?? (x < innerWidth / 2 ? 1 : -1), enter: body ? undefined : 'drop', skin: s, scheme: s.scheme },
     onEvent: (kind, d) => { if (body === holder.body) onBody(kind, d); },
     onSound: (name, kind, ...args) => { if (body === holder.body) sfx.play(name, kind, ...args); },
+    onIconPicture: (icon) => (body === holder.body ? host?.iconPicture?.(icon) ?? null : null),
     onError: (err) => { if (body === holder.body) bodyFailed(pack.id, err); },
   });
   if (wanted !== s.figure) { next.dispose(); return; }

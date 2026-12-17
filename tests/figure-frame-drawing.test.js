@@ -34,7 +34,7 @@ async function cooFrame() {
     if (err) throw new Error(err.message);
     return { report: out.find((m) => m.t === 'frame'), writes: watch.takeRecords() };
   };
-  const [, shadow, petG, fxG] = root.querySelector('svg.kit').children;
+  const [, shadow, petG, , fxG] = root.querySelector('svg.kit').children;
   return { send, tick, shadow, petG, fxG };
 }
 

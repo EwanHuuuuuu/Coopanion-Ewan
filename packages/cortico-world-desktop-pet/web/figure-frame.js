@@ -25,6 +25,8 @@
  *   whose manifest `needs` `icons`, `bounds()` also has `icons` while the window can read them (Windows), read with the
  *   windows: the desktop icons no window covers, `[{ id, x0, y0, x1, y1 }]` (the icon's picture, its label left out),
  *   top to bottom. `id` is the icon's place in the desktop's list, and sorting or adding icons can move it.
+ *   `host.iconPicture(icon)` answers the picture of one of those icons, taken from the screen, as a PNG data URL,
+ *   or null; a body draws it over itself to hide behind the icon.
  * - `kit`: web/kit/body.js (createBody builds a whole body around a figure that only draws; createRig; `FEATURES`, what
  *   it added after api 2 first shipped).
  * - the body: `step(dt, draw)` advances one frame and draws it, unless `draw` is false (the pet window is hidden;
@@ -79,11 +81,21 @@ function loadImage(url) {
   });
 }
 
+// requests for icon pictures not yet answered, by sequence number
+const pictures = new Map();
+let pictureSeq = 0;
 const host = {
   root,
   bounds: () => bounds,
   emit: (kind, detail) => events.push({ kind, detail }),
   sound: (name, kind, ...args) => sounds.push({ name, kind, args }),
+  // the picture of one of `bounds().icons` as a PNG data URL, or null (not an icon the page passed on, or no picture)
+  iconPicture: (icon) => new Promise((resolve) => {
+    const seq = ++pictureSeq;
+    pictures.set(seq, resolve);
+    post({ t: 'icon-picture', seq, icon: { id: icon?.id, x0: icon?.x0, y0: icon?.y0, x1: icon?.x1, y1: icon?.y1 } });
+    setTimeout(() => { if (pictures.delete(seq)) resolve(null); }, 4000);
+  }),
 };
 
 addEventListener('message', async (e) => {
@@ -108,6 +120,9 @@ addEventListener('message', async (e) => {
       body = await make(base, { model: m.model ?? undefined, scheme: m.scheme, kit, loadImage, asset: (p) => new URL(p, base), host: { ...host, start: m.start } });
       for (const fn of ['step', 'layout', 'do']) if (typeof body?.[fn] !== 'function') throw new Error(t('figure.missingMethod', { name: fn }));
       post({ t: 'ready', z: body.z ?? null, words: Array.isArray(body.words) ? body.words.filter((w) => typeof w === 'string') : null });
+    } else if (m.t === 'icon-picture') {
+      pictures.get(m.seq)?.(typeof m.url === 'string' ? m.url : null);
+      pictures.delete(m.seq);
     } else if (!body) {
       // calls that come before the body is ready have nothing to act on
     } else if (m.t === 'tick') {

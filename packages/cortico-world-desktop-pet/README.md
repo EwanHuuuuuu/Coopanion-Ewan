@@ -457,6 +457,7 @@ kit 的身体用它爬图标(`createPet` 的 `opts.icons`、`climbTo`):走到图
 梯子画在身体后面,舞台坐标。走路时先跳下图标。爬到一半被打断时松手掉回地面。
 图标顶上放不下身体(离屏幕顶太近)或离地面太近时不爬。`createBody` 的 `perches: true` 让身体自由走动时自己去爬、自己跳下来;
 `moves` 的函数返回 `{ climb: icon }` 时去爬那个图标,交给函数的 `bounds.icons` 只含放得下身体的图标。
+站上图标后身体还可能躲到图标后面扒着(`createPet` 的 `opts.iconPicture`、`opts.clingChin`):爬过去时向窗口进程要这一个图标的截图(`host.iconPicture`,只截桌宠页刚交给身体的图标框,在 Windows 上用 BitBlt),扒着时把截图画在身体前面,只露出头和脚尖,脸朝屏幕近的一侧;这时图标框里的指针输入留给图标。在图标上可以坐着、坐着睡、扒着、扒着睡,也会从后面爬回顶上或跳下来。
 内置的 Coo 和大肥鱼两样都用,`moves` 的函数是 kit 导出的 `iconMove`:`pet_move_to({ to: "icon", params: [x] })` 去离横向位置 x 最近的图标。大肥鱼爬梯子时双手交替往上够。
 
 ### 导入

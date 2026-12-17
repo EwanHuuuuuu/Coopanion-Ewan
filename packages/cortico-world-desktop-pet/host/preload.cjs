@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('petHost', {
   onCursor: (cb) => ipcRenderer.on('pet:cursor', (_e, p) => cb(p)),
   /** Screen pixels behind `rect`, minus `skip` rects (page coordinates), as a flat [r, g, b, …]; null where the screen cannot be read. */
   sampleBackdrop: (rect, skip) => ipcRenderer.invoke('pet:sampleBackdrop', { rect, skip }),
+  /** The picture of desktop icon `icon` ({ id, x0, y0, x1, y1 } as last sent with the windows) as a PNG data URL, or null. */
+  iconPicture: (icon) => ipcRenderer.invoke('pet:iconPicture', icon),
   /** Moves the window to the display under the cursor: { x, y } the cursor and { w, h } the new size in page pixels, or null when it stays. */
   followCursor: () => ipcRenderer.invoke('pet:followCursor'),
   /** Whether the cursor is over another display than the one the window covers, so `followCursor` would move it. */

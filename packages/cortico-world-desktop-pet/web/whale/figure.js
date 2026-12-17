@@ -906,5 +906,5 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
 /** The whale pack's entry (figure.json): her body for the figure frame, the kit's body drawn by her figure. */
 export async function createWhaleBody(base, opts) {
   // she climbs onto the desktop icons (figure.json `needs` them) when she likes, and when asked (`moves`: icon)
-  return opts.kit.createBody(opts.host, { figure: await createWhaleFigure(base, opts), perches: true, moves: { icon: opts.kit.iconMove } });
+  return opts.kit.createBody(opts.host, { figure: await createWhaleFigure(base, opts), perches: true, clingChin: .56, moves: { icon: opts.kit.iconMove } });
 }

@@ -163,7 +163,7 @@ export function knownScheme(pack, scheme) {
  * `pack`: the entry of `/api/figures`; `start`: { x, facing, enter, skin }; `bounds`: { W, H, floorY, S };
  * `theme`: 'dark' | 'light'. Resolves to the body once it is ready.
  */
-export function loadBody({ layer, pack, start, theme, bounds, onEvent, onSound, onError }) {
+export function loadBody({ layer, pack, start, theme, bounds, onEvent, onSound, onIconPicture, onError }) {
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
@@ -179,6 +179,8 @@ export function loadBody({ layer, pack, start, theme, bounds, onEvent, onSound, 
     let haloAt = '', haloShown = null;
     let ready = false, gone = false, seq = 0, size = bounds;
     let layout = null, z = null, words = null;
+    // the icons last passed on: a body may ask for the picture of one of these and of nothing else
+    let icons = [];
     const touches = touchGate();
     const waits = new Map();
     const post = (m) => { if (!gone) frame.contentWindow?.postMessage(m, '*'); };
@@ -222,6 +224,7 @@ export function loadBody({ layer, pack, start, theme, bounds, onEvent, onSound, 
       /** The windows and icons (`{ ledges, windows, icons? }` in stage pixels, or null), each passed on only when the pack asked for it. */
       setWindows(desk) {
         if (!body.needsWindows && !body.needsIcons) return;
+        icons = body.needsIcons && Array.isArray(desk?.icons) ? desk.icons : [];
         post({
           t: 'windows',
           ledges: body.needsWindows ? desk?.ledges ?? null : null, windows: body.needsWindows ? desk?.windows ?? null : null,
@@ -300,6 +303,12 @@ export function loadBody({ layer, pack, start, theme, bounds, onEvent, onSound, 
         z = typeof m.z === 'string' ? m.z : null;
         waits.get(m.seq)?.();
         waits.delete(m.seq);
+      } else if (m.t === 'icon-picture' && ready) {
+        const i = m.icon || {};
+        const known = icons.find((o) => o.id === i.id && o.x0 === i.x0 && o.y0 === i.y0 && o.x1 === i.x1 && o.y1 === i.y1);
+        let url = null;
+        try { url = known && onIconPicture ? await onIconPicture({ ...known }) : null; } catch { url = null; }
+        post({ t: 'icon-picture', seq: m.seq, url: typeof url === 'string' && url.startsWith('data:image/png') ? url : null });
       } else if (m.t === 'error') {
         fail(new Error(m.message));
       }

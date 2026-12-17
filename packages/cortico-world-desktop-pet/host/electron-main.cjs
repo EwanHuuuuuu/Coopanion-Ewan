@@ -334,6 +334,8 @@ function runPetHost({ url, parentPid = 0, tray: withTray = true }) {
   // no window covers (the windows are read for those too)
   const windows = createWindowSource({ screen }), icons = createIconSource({ screen });
   let windowTimer = null, sentWindows = '', wantIcons = false;
+  /** The icons last sent to the page: the only boxes `pet:iconPicture` copies. */
+  let sentIcons = [];
   const readWindows = () => {
     if (!win || !win.isVisible() || win.webContents.isCrashed()) return;
     const rects = windows.list(hwndOf(win));
@@ -341,7 +343,8 @@ function runPetHost({ url, parentPid = 0, tray: withTray = true }) {
     // the page's floor (web/pet-app.js floorGap)
     const origin = { x: b.x, y: b.y }, view = { width: b.width, floor: b.height - 2 - (area?.below ?? 0) - rise };
     const found = wantIcons && rects ? icons.list() : null;
-    const desk = rects && { ledges: ledgesFrom(rects, origin, view), windows: windowsFrom(rects, origin, view), ...(found && { icons: iconsFrom(found, rects, origin, view) }) };
+    sentIcons = found ? iconsFrom(found, rects, origin, view) : [];
+    const desk = rects && { ledges: ledgesFrom(rects, origin, view), windows: windowsFrom(rects, origin, view), ...(found && { icons: sentIcons }) };
     const json = JSON.stringify(desk);
     if (json === sentWindows) return;
     sentWindows = json;
@@ -564,6 +567,20 @@ function runPetHost({ url, parentPid = 0, tray: withTray = true }) {
     if (typeof code !== 'string' || code === language) return;
     language = code;
     void buildTrayMenu();
+  });
+  // the picture of one desktop icon the page was sent, for a body that hides behind it; as a PNG data URL, or null
+  handlePet('pet:iconPicture', (_e, r) => {
+    try {
+      if (!win || !gdi || !r || !sentIcons.some((i) => i.id === r.id && i.x0 === r.x0 && i.y0 === r.y0 && i.x1 === r.x1 && i.y1 === r.y1)) return null;
+      const b = win.getBounds();
+      const { x, y, width, height } = screen.dipToScreenRect(win, { x: b.x + r.x0, y: b.y + r.y0, width: r.x1 - r.x0, height: r.y1 - r.y0 });
+      if (!(width > 0 && height > 0) || width * height > 512 * 512) return null;
+      const bits = grabScreen(x, y, width, height, width, height);
+      if (!bits) return null;
+      // the screen has no alpha: GetDIBits leaves it 0
+      for (let i = 3; i < bits.length; i += 4) bits[i] = 255;
+      return nativeImage.createFromBitmap(bits, { width, height }).toDataURL();
+    } catch { return null; }
   });
   handlePet('pet:sampleBackdrop', (_e, query) => {
     try { return win ? sampleBackdrop(win, query || {}) : []; } catch { return []; }

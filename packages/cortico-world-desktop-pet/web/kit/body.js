@@ -93,7 +93,7 @@ const FACE_TONES = {
   smug: 'wink', worried: 'hmm', determined: 'pop', flustered: 'shy', scared: 'surprised', excited: 'sparkle', cry: 'sad', confused: 'hmm',
 };
 /** Body modes in which the figure travels across the stage or squashes fast (dancing steps and sways on the spot). */
-const MOVING_MODES = new Set(['drag', 'air', 'crouch', 'land', 'walk', 'run', 'dance', 'ladder', 'climb', 'mount']);
+const MOVING_MODES = new Set(['drag', 'air', 'crouch', 'land', 'walk', 'run', 'dance', 'ladder', 'climb', 'mount', 'tuck']);
 /** The modes of a climb onto a desktop icon: setting the ladder up, going up it, stepping off onto the icon. */
 const CLIMB_MODES = new Set(['ladder', 'climb', 'mount']);
 /** How long the ladder takes to come out and to go away, and how long stepping off it takes, in seconds. */
@@ -102,6 +102,8 @@ const LADDER_OUT_S = .45, LADDER_AWAY_S = .4, MOUNT_S = .45;
 const CLIMB_SPEED = 220, CLIMB_MIN_S = .9, CLIMB_MAX_S = 4;
 /** The ladder's half width and the gap between rungs, in logo units; how far past the icon's top its rails reach. */
 const LADDER_HALF = 44, RUNG_GAP = 34, LADDER_OVER = 12;
+/** How long going behind an icon (or coming back up on top) takes, in seconds. */
+const TUCK_S = .55;
 /** Points on the body in logo units, for a figure that names none: where the eyes look from, where a tear starts,
  *  where z's and hearts start ([x from, x to, y]), the bubble's spot. `tears` (one start under each eye) has no default. */
 const ANCHORS = { gaze: [140, 117], tear: [166, 136], z: [196, 40], hearts: [90, 175, 34], bubble: [128, 0] };
@@ -185,9 +187,14 @@ const SCRUFF_Y = 36;
  * side, goes up and stands on the icon's top, which is then its ground until it hops down, is picked up or the icon
  * goes (moved, covered by a window, deleted: it falls). With `opts.perches` it also climbs onto icons and hops down
  * on its own while roaming. `els.propG`, if given, is the group behind the body the ladder is drawn in, in stage pixels.
+ * On an icon it may also go behind it and cling there, its head over the icon's top edge and the rest hidden: it
+ * needs `opts.iconPicture(icon)` (a promise of the icon's picture as a data URL), asked once per icon as it sets off
+ * for it, and `els.iconG`, the group over the body the picture is drawn in. `opts.clingChin` (0 top to 1 feet of
+ * the figure's extent, default .5) is the line kept at the icon's top edge. Clinging, the body faces the nearer
+ * side of the screen, sits and sleeps there like anywhere, and the icon's box lets pointer input through to it.
  */
 export function createPet(els, opts) {
-  const { petG, shadowEl, fxG, propG } = els;
+  const { petG, shadowEl, fxG, propG, iconG } = els;
   let custom = opts.figure;
   const sfx = opts.sfx;
   const play = (name, kind, ...args) => (sfx.play ? sfx.play(name, kind, ...args) : sfx[name]?.(...args));
@@ -212,6 +219,8 @@ export function createPet(els, opts) {
     cursor: '', status: null,
     // the icon stood on; the climb under way; the ladder shown; what to do once landed from a hop down
     perch: null, climb: null, ladder: null, afterLand: null,
+    // behind the icon stood on rather than on top of it
+    cling: false,
   };
   const pointer = { x: -1e4, y: -1e4, inside: false, vx: 0, samples: [] };
   let press = null, strokeAcc = 0, petCool = 0;
@@ -266,8 +275,8 @@ export function createPet(els, opts) {
       if (opts.enter === 'drop') { pet.fy = -8; pet.vy = 0; pet.vx = 0; pet.airKind = 'drop'; setMode('air'); }
     }
     pet.x = clamp(pet.x, minX(), maxX());
-    pet.gy = freeGround ? clampY(pet.gy) : pet.perch ? pet.perch.y0 : floorY;
-    if (pet.mode !== 'air' && pet.mode !== 'drag' && pet.mode !== 'climb' && pet.mode !== 'mount') pet.fy = pet.gy;
+    pet.gy = freeGround ? clampY(pet.gy) : pet.perch ? perchY() : floorY;
+    if (pet.mode !== 'air' && pet.mode !== 'drag' && pet.mode !== 'climb' && pet.mode !== 'mount' && pet.mode !== 'tuck') pet.fy = pet.gy;
   }
 
   function toStage(lx, ly) {
@@ -292,11 +301,15 @@ export function createPet(els, opts) {
   }
   /** The hit circles in stage pixels. */
   function hits() {
-    return (custom?.hits ?? DEFAULT_HITS).map(([x, y, r]) => ({ ...toStage(x, y), r: r * S }));
+    const all = (custom?.hits ?? DEFAULT_HITS).map(([x, y, r]) => ({ ...toStage(x, y), r: r * S }));
+    // clinging behind an icon, the circles over the icon are the icon's: the page lets the pointer through to it
+    return pet.cling && pet.perch ? all.filter((c) => !onClungIcon(c)) : all;
   }
   function hitPet(p) {
     return hits().some((c) => Math.hypot(p.x - c.x, p.y - c.y) < c.r);
   }
+  /** Whether stage point `p` is on the icon the body clings behind: there the icon, not the body, takes the pointer. */
+  const onClungIcon = (p) => !!pet.cling && !!pet.perch && p.x >= pet.perch.x0 && p.x <= pet.perch.x1 && p.y >= pet.perch.y0 && p.y <= pet.perch.y1;
 
   function setMode(m, o = {}) {
     const prev = pet.mode;
@@ -317,7 +330,7 @@ export function createPet(els, opts) {
     Object.assign(pet, o);
     if (prev !== m) onEvent('mode', { mode: m });
   }
-  const busy = () => pet.mode === 'drag' || pet.mode === 'air' || pet.mode === 'crouch' || CLIMB_MODES.has(pet.mode);
+  const busy = () => pet.mode === 'drag' || pet.mode === 'air' || pet.mode === 'crouch' || pet.mode === 'tuck' || CLIMB_MODES.has(pet.mode);
   function pickTarget(minDist) {
     for (let i = 0; i < 12; i++) {
       const x = walkEnd(rnd(minX(-1), maxX(1)));
@@ -468,6 +481,8 @@ export function createPet(els, opts) {
     }
     if (pet.mode === 'sleep' || pet.mode === 'sit') setMode('wake', { startle: true });
     pet.expr = null;
+    // its picture is taken now, while the body is away from it on the floor
+    wantPicture(icon);
     const side = pet.x < (icon.x0 + icon.x1) / 2 ? -1 : 1, topX = side < 0 ? icon.x0 : icon.x1;
     const footX = topX + side * clamp((floorY - icon.y0) * .2, 12, 70);
     setMode(run ? 'run' : 'walk', { target: footX, targetY: pet.gy, walkId: 0 });
@@ -495,7 +510,7 @@ export function createPet(els, opts) {
     const dir = typeof x === 'number' ? Math.sign(x - pet.x) || pet.facing : pet.facing;
     if (pet.mode === 'sleep' || pet.mode === 'sit') setMode('idle');
     pet.facing = dir;
-    pet.perch = null; pet.gy = floorY;
+    pet.perch = null; pet.cling = false; pet.gy = floorY;
     pet.vy = -420; pet.vx = dir * 150; pet.airKind = 'jump'; pet.sqv -= 1.6;
     pet.afterLand = after ?? null;
     play('jump', 'move');
@@ -503,11 +518,39 @@ export function createPet(els, opts) {
   }
   /** Falls off the icon stood on: it moved, a window covered it or it went. */
   function fallOff() {
-    pet.perch = null; pet.gy = floorY;
+    pet.perch = null; pet.cling = false; pet.gy = floorY;
     if (pet.mode === 'air' || pet.mode === 'drag') return;
     pet.vx = 0; pet.vy = 0; pet.airKind = 'drop';
     setMode('air');
   }
+  /** Pictures of icons by `picKey`: a data URL, or null while the picture is on its way. */
+  const pictures = new Map();
+  const picKey = (i) => `${i.id}:${i.x0},${i.y0},${i.x1},${i.y1}`;
+  function wantPicture(icon) {
+    const key = picKey(icon);
+    if (!opts.iconPicture || pictures.has(key)) return;
+    pictures.set(key, null);
+    Promise.resolve(opts.iconPicture(icon)).then(
+      (url) => { if (typeof url === 'string' && url.startsWith('data:image/')) pictures.set(key, url); else pictures.delete(key); },
+      () => pictures.delete(key));
+  }
+  const pictureOf = (icon) => (icon && pictures.get(picKey(icon))) || null;
+  /** How far below the icon's top edge the feet of a body clinging behind it are, in stage pixels. */
+  const clingDrop = () => (256 - (figureExtent() ?? EXTENT)[1]) * (1 - (opts.clingChin ?? .5)) * S;
+  /** The ground line on the icon stood on: its top edge, or under it when clinging behind it. */
+  const perchY = () => pet.perch.y0 + (pet.cling ? clingDrop() : 0);
+  /** From the top of the icon stood on to behind it (`down`), or back up on top. */
+  function tuck(down) {
+    const p = pet.perch;
+    if (down) {
+      pet.cling = true;
+      // it looks out toward the nearer side of the screen
+      pet.facing = (p.x0 + p.x1) / 2 < W / 2 ? -1 : 1;
+    }
+    play(down ? 'whoosh' : 'jump', 'move');
+    setMode('tuck', { from: pet.fy, to: p.y0 + (down ? clingDrop() : 0), down });
+  }
+
   /** A desktop icon the body could stand on, at random, or null. */
   function pickIcon() {
     const list = (opts.icons?.() ?? []).filter(canPerch);
@@ -534,8 +577,10 @@ export function createPet(els, opts) {
     const calm = roam === 'calm';
     // on an icon it stays put or hops down; on the floor it may climb onto one
     const perched = !!pet.perch, climbs = !!opts.perches && !perched && !freeGround && !!opts.icons?.()?.length;
-    const opts2 = [['walk', perched ? 0 : calm ? 10 : 28], ['run', perched || calm ? 0 : 12], ['look', 14], ['jump', calm ? 2 : perched ? 4 : 8], ['sit', 16], ['expr', 12], ['wait', calm ? 30 : 10],
-      ['down', perched ? (calm ? 5 : 9) : 0], ['climb', climbs ? (calm ? 3 : 7) : 0]]
+    // on top of an icon it may go behind it (once it has the icon's picture); behind it, it may come back up on top
+    const canCling = perched && !pet.cling && !!pictureOf(pet.perch) && !!iconG;
+    const opts2 = [['walk', perched ? 0 : calm ? 10 : 28], ['run', perched || calm ? 0 : 12], ['look', 14], ['jump', pet.cling ? 0 : calm ? 2 : perched ? 4 : 8], ['sit', 16], ['expr', 12], ['wait', calm ? 30 : 10],
+      ['down', perched ? (calm ? 5 : 9) : 0], ['climb', climbs ? (calm ? 3 : 7) : 0], ['cling', canCling ? 14 : 0], ['up', pet.cling ? 6 : 0]]
       .filter(o => o[1] > 0 && (o[0] !== pet.lastAct || o[0] === 'wait'));
     let r = Math.random() * opts2.reduce((a, o) => a + o[1], 0), pick = 'wait';
     for (const o of opts2) { if ((r -= o[1]) < 0) { pick = o[0]; break; } }
@@ -544,6 +589,8 @@ export function createPet(els, opts) {
     // a sit she chose decides up front whether it ends in sleep, so she only gets drowsy when she will fall asleep
     else if (pick === 'sit') { setMode('sit', { dur: rnd(6, 9), willSleep: Math.random() < .6 }); pet.lastAct = 'sit'; }
     else if (pick === 'down') { hopDown(); pet.lastAct = 'down'; }
+    else if (pick === 'cling') { tuck(true); pet.lastAct = 'cling'; }
+    else if (pick === 'up') { tuck(false); pet.lastAct = 'up'; }
     else if (pick === 'climb') { const icon = pickIcon(); if (icon) climbTo(icon, false, 0); pet.lastAct = 'climb'; }
     else if (pick !== 'wait') act(pick);
     if (pet.mode === 'idle' && T >= pet.nextAt) pet.nextAt = T + rnd(2, 4);
@@ -773,6 +820,20 @@ export function createPet(els, opts) {
         }
         break;
       }
+      case 'tuck': {
+        // a small hop off the icon's top and down behind it, or up from behind it onto the top
+        const k = smooth(clamp(mt / TUCK_S, 0, 1));
+        pet.fy = lerp(pet.from, pet.to, k) - 18 * S * Math.sin(Math.PI * k); pet.gy = pet.fy;
+        lookT = pet.down ? [3, 2] : [2, -3]; sqT = -.05 * Math.sin(Math.PI * k);
+        if (mt >= TUCK_S) {
+          if (!pet.down) pet.cling = false;
+          pet.fy = pet.gy = pet.to;
+          pet.sqv += .8;
+          setMode('idle');
+          pet.expr = 'happy'; pet.exprUntil = T + 1.2; pet.nextAt = T + rnd(2.5, 4.5);
+        }
+        break;
+      }
       case 'drag': {
         pet.dx = lerp(pet.dx, pointer.x, ease(28, dt));
         pet.dy = lerp(pet.dy, pointer.y, ease(28, dt));
@@ -913,7 +974,7 @@ export function createPet(els, opts) {
   }
 
   /** What render last wrote into the group's transform, the shadow and the particles; the same value is not written again. */
-  const drawn = { xf: '', shadow: '', fx: '', prop: '' };
+  const drawn = { xf: '', shadow: '', fx: '', prop: '', icon: '' };
   /**
    * The ladder in stage pixels: two rails from its foot on the floor toward the icon's top edge, rungs between.
    * It grows up from the foot as it comes out and shrinks back down into it as it goes.
@@ -1003,7 +1064,7 @@ export function createPet(els, opts) {
     // a free body held up casts its shadow just under it, there being no floor below it to fall to
     const shadowY = freeGround && drag ? footY + 40 * S : groundY();
     const k = clamp(1 - (shadowY - footY) / 420, .3, 1);
-    const shadow = [f(AX), f(shadowY - 2), f(72 * S * k * (1 + pet.sq * .5)), f(10 * S * k + 1), f(k)];
+    const shadow = [f(AX), f(shadowY - 2), f(72 * S * k * (1 + pet.sq * .5)), f(10 * S * k + 1), f(pet.cling ? 0 : k)];
     if (shadow.join() !== drawn.shadow) {
       ['cx', 'cy', 'rx', 'ry', 'opacity'].forEach((name, i) => shadowEl.setAttribute(name, shadow[i]));
       drawn.shadow = shadow.join();
@@ -1012,6 +1073,12 @@ export function createPet(els, opts) {
     if (propG) {
       const p = ladderSvg();
       if (p !== drawn.prop) { propG.innerHTML = p; drawn.prop = p; }
+    }
+    if (iconG) {
+      // behind an icon: its picture over the body, at its place on the desktop
+      const pic = pet.cling ? pictureOf(pet.perch) : null, i = pet.perch;
+      const p = pic ? `<image href="${pic}" x="${f(i.x0)}" y="${f(i.y0)}" width="${f(i.x1 - i.x0)}" height="${f(i.y1 - i.y0)}" preserveAspectRatio="none"/>` : '';
+      if (p !== drawn.icon) { iconG.innerHTML = p; drawn.icon = p; }
     }
 
     let s = '';
@@ -1052,7 +1119,7 @@ export function createPet(els, opts) {
     pet.expr = null;
     if (pet.afterLand?.walkId) onEvent('interrupted', { walkId: pet.afterLand.walkId, ...at(), by: 'drag' });
     pet.afterLand = null;
-    pet.perch = null; if (!freeGround) pet.gy = floorY;
+    pet.perch = null; pet.cling = false; if (!freeGround) pet.gy = floorY;
     setMode('drag', { dx: scruff.x, dy: scruff.y });
     play('grab', 'touch');
     pet.sqv -= 1.2; pet.tiltV = 0;
@@ -1060,7 +1127,7 @@ export function createPet(els, opts) {
   }
   function pointerDown(p) {
     Object.assign(pointer, { x: p.x, y: p.y, inside: true });
-    if (!hitPet(p)) return false;
+    if (!hitPet(p) || onClungIcon(p)) return false;
     press = { x: p.x, y: p.y, t: now(p) };
     pointer.samples = [{ t: now(p), x: p.x, y: p.y }];
     // caught while falling or flying: held at once, since the body would fall on while the pointer moved the drag threshold
@@ -1078,7 +1145,7 @@ export function createPet(els, opts) {
 
     if (press && pet.mode !== 'drag' && Math.hypot(p.x - press.x, p.y - press.y) > 6) grab();
     if (press) return (pet.cursor = 'grabbing');
-    const over = hitPet(p);
+    const over = hitPet(p) && !onClungIcon(p);
     if (over && ['idle', 'look', 'sit', 'sleep'].includes(pet.mode)) {
       strokeAcc += Math.hypot(ddx, ddy);
       if (strokeAcc > 320 && petCool <= 0) {
@@ -1279,18 +1346,19 @@ export function createBody(host, opts) {
   const svg = doc.createElementNS(SVGNS, 'svg');
   svg.setAttribute('class', 'kit');
   svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = '<g></g><ellipse class="shadow" cx="0" cy="0" rx="0" ry="0"/><g></g><g></g>';
+  svg.innerHTML = '<g></g><ellipse class="shadow" cx="0" cy="0" rx="0" ry="0"/><g></g><g></g><g></g>';
   host.root.appendChild(svg);
-  const [propG, shadowEl, petG, fxG] = svg.children;
+  const [propG, shadowEl, petG, iconG, fxG] = svg.children;
   const skinStyle = doc.createElement('style');
   doc.head.appendChild(skinStyle);
   const start = host.start ?? {};
   if (opts.skinCss && start.skin) skinStyle.textContent = opts.skinCss(start.skin);
   let dialogOpen = false, still = false;
-  const ctl = createPet({ petG, shadowEl, fxG, propG }, {
+  const ctl = createPet({ petG, shadowEl, fxG, propG, iconG }, {
     ...opts,
-    // the desktop icons, for a pack that asked for them (`needs: ["icons"]`)
+    // the desktop icons, for a pack that asked for them (`needs: ["icons"]`), and their pictures
     icons: () => host.bounds().icons ?? null,
+    iconPicture: (icon) => host.iconPicture?.(icon) ?? null,
     skin: start.skin ?? null, startX: start.x, startFacing: start.facing, startY: start.y, enter: start.enter,
     bounds: host.bounds,
     onEvent: host.emit,
