@@ -424,6 +424,8 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
   let fo = null, canvas = null, fxG = null, rig = null, mountedIn = null, pxScale = 0, frameN = 0;
   // clinging behind an icon: how far into the pose (0..1), the icon's box last given
   let clingK = 0, clungAt = null;
+  // the tail's fast shakes while clinging: how far into one (0..1), when it ends, when the next may start
+  let shakeK = 0, shakeUntil = 0, shakeNext = 0;
   // where each hand is at rest (logo units, from the arm textures), as an offset from its arm's pivot
   const HAND = { near: [-8.47, 40.81], far: [13.49, 29.56] };
   /** The turn (degrees) and stretch that bring the hand at `hand` (from `pivot`) to (x, y). */
@@ -684,8 +686,13 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
     const fins = sp.fins.step(finMood * 14 + sway * 10, dt) + (face === 'angry' ? 2.5 * Math.sin(t * 40) : 0) + flap * 13 * Math.sin(t * 26);
     const ahoge = sp.ahoge.step(-tiltVel * .12 - yawVel * .5 + sway * 18 + (face === 'surprised' ? -16 : 0) + (face === 'confused' ? 20 : 0) + (mode === 'sleep' ? 22 : 0) - hairY * 12, dt)
       + flap * 12 * Math.sin(t * 19);
+    // clinging behind an icon the tail hangs out and now and then shakes fast for a second or two, then sways again
+    if (clingK > .5 && mode !== 'sleep') {
+      if (t >= shakeUntil && t >= shakeNext) { shakeUntil = t + 0.8 + Math.random() * 1.7; shakeNext = shakeUntil + 2.5 + Math.random() * 5; }
+    } else { shakeUntil = 0; shakeNext = t + 1 + Math.random() * 3; }
+    shakeK = lerp(shakeK, t < shakeUntil ? 1 : 0, ease(t < shakeUntil ? 10 : 4, dt));
     const tail = sp.tail.step(sway * 14 + tailMood * 12, dt) + wagAmp * 13 * Math.sin(t * (4 + 5 * wagAmp)) + Math.sin(t * 1.3) * 3
-      + flap * 14 * Math.sin(t * 17);
+      + flap * 14 * Math.sin(t * 17) + shakeK * 11 * Math.sin(t * 24);
 
     /* legs: the kit hands hip→foot segments sized for Coo; keep their angle (forward = foot to the right) */
     const legA = o.legs.map(l => -Math.atan2(l[2] - l[0], Math.max(4, l[3] - l[1])) * 180 / Math.PI);
@@ -740,7 +747,7 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
     st.alpha.skirt_sit = st.alpha.waist_bow_sit_front = sitIn;
     st.armNear = { a: armN };
     st.armFar = { a: armF };
-    // behind an icon (`o.cling`): the near hand over its top edge, the far hand round its side, the tail out of sight
+    // behind an icon (`o.cling`): the near hand over its top edge, the far hand round its side
     clingK = lerp(clingK, o.cling ? 1 : 0, ease(8, dt));
     if (o.cling) clungAt = o.cling;
     if (clingK > .001 && clungAt) {
@@ -760,8 +767,7 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
     st.legBack = { fn: hinge(L.PV.legBack, lerp(legA[0], -55, sitK), (-lift[0] * .9 - behind[0]) * (1 - sitK) - tuckUp) };
     st.legFront = { fn: hinge(L.PV.legFront, lerp(legA[1], -60, sitK), (-lift[1] * .9 - behind[1]) * (1 - sitK) - tuckUp) };
     st.tail = { a: tail - 10 * sitK };
-    st.alpha.tail = 1 - smooth(.2, .6, clingK);
-    // and the skirt, whose hem would hang out under the icon round the drawn-up legs
+    // the skirt out of sight: its hem would hang out under the icon round the drawn-up legs
     if (clingK > .001) {
       const keep = 1 - smooth(.2, .6, clingK);
       for (const id of ['skirt', 'skirt_shadow', 'waist_bow_front', 'skirt_sit', 'waist_bow_sit_front']) st.alpha[id] = (st.alpha[id] ?? 1) * keep;
@@ -956,7 +962,7 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
     reset() {
       endFade();
       for (const k in sp) { sp[k].x = 0; sp[k].v = 0; }
-      lastT = null; rootWas = {}; prevTilt = 0; prevYaw = 0; prevLow = 0; headTilt = 0; wTilt = 0; wLean = 0; finMood = 0; tailMood = 0; wagAmp = 0; sitK = 0; clingK = 0; clungAt = null; walkK = 0; runK = 0; swingK = 0;
+      lastT = null; rootWas = {}; prevTilt = 0; prevYaw = 0; prevLow = 0; headTilt = 0; wTilt = 0; wLean = 0; finMood = 0; tailMood = 0; wagAmp = 0; sitK = 0; clingK = 0; clungAt = null; shakeK = 0; shakeUntil = 0; shakeNext = 0; walkK = 0; runK = 0; swingK = 0;
       prevLook = null; prevShut = 0; Object.assign(hl, { dx: 0, dy: 0, scale: 1, quiver: 0, alpha: 1 });
     },
     /** Loads every scheme's and outfit's textures, so later switches are immediate. */
