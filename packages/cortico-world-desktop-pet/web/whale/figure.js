@@ -441,6 +441,8 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
    */
   const FRONT_PARTS = new Set(['arm_near', 'arm_far', 'arm_far_end_front', 'leg_back', 'leg_front']);
   const FRONT_BAND = 7, FRONT_MARGIN = 16;
+  // how far her soles hang below the icon's bottom edge (logo units): the shoes show whole under it
+  const FEET_BELOW = 16;
   let frontEl = null, frontCv = null, frontIn = null, hideBack = null, hideFor = null;
   function drawFront(g, c, st) {
     if (frontIn !== g || !g.contains(frontEl)) {
@@ -754,7 +756,7 @@ export async function createWhaleFigure(base = new URL('./', import.meta.url), o
     // which reads as the heel coming up at the push-off
     const behind = o.legs.map(l => Math.max(0, l[0] - l[2]) * .3 * walkK);
     // behind an icon shorter than she is from chin to soles, the legs draw up so the shoes hook under its bottom edge
-    const tuckUp = clingK > .001 && clungAt ? clingK * clamp(256 - (clungAt.y1 + 5), 0, 70) : 0;
+    const tuckUp = clingK > .001 && clungAt ? clingK * clamp(256 - (clungAt.y1 + FEET_BELOW), 0, 70) : 0;
     st.legBack = { fn: hinge(L.PV.legBack, lerp(legA[0], -55, sitK), (-lift[0] * .9 - behind[0]) * (1 - sitK) - tuckUp) };
     st.legFront = { fn: hinge(L.PV.legFront, lerp(legA[1], -60, sitK), (-lift[1] * .9 - behind[1]) * (1 - sitK) - tuckUp) };
     st.tail = { a: tail - 10 * sitK };

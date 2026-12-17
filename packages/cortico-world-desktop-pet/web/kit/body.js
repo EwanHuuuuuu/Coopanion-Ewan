@@ -1120,7 +1120,8 @@ export function createPet(els, opts) {
     // clinging behind an icon whose picture is shown: the icon's box in the figure's own units (see `frame.cling`)
     const clungPic = pet.cling && iconG && pet.perch && pictureOf(pet.perch);
     let cling = null;
-    if (clungPic && Math.abs(kx) > 1e-3) {
+    // climbing back up onto the top it lets go: the figure's clinging pose eases out as it rises
+    if (clungPic && Math.abs(kx) > 1e-3 && !(pet.mode === 'tuck' && !pet.down)) {
       const i = clingBox(), ux = (x) => ax + (x - AX) / kx, uy = (y) => ay + (y - AY) / ky;
       cling = { x0: Math.min(ux(i.x0), ux(i.x1)), x1: Math.max(ux(i.x0), ux(i.x1)), y0: uy(i.y0), y1: uy(i.y1) };
     }
